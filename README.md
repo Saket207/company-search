@@ -37,7 +37,8 @@ results             <-  src/app.js     draws rows, or explains why there are non
 2. Each word is compared with the words that really occur in the list. `blue peek` means more joined up, as a misspelt `bluepeak`. `infra` is exact.
 3. Only names containing both words stay. Current and old names are both searched.
 4. Names are ranked by how much of the whole name was typed. Rare words such as "Bluepeak" count for more than common ones such as "Limited".
-5. State and status filters come last, so the page can say how many matches a filter is hiding.
+5. The best match opens as a full record: beside the list on a laptop, inside it on a phone.
+6. State and status filters come last, so the page can say how many matches a filter is hiding.
 
 ## Choices
 
@@ -45,7 +46,8 @@ results             <-  src/app.js     draws rows, or explains why there are non
 - **Every word that matters must match.** Otherwise "zomato foods" would list every food company and look like an answer. "Private" and "Limited" only change the order.
 - **Corrections are shown, never silent.** On a company register, a confident wrong match is worse than none.
 - **Indian spellings are folded together.** V/W, S/SH, I/EE and similar swaps are treated as the same sound before typing mistakes are counted.
-- **Near-twins are pointed out.** 132 names in the list belong to more than one company, so each row shows number, state, date, capital and status, and links to its namesakes.
+- **Near-twins are pointed out.** 132 names in the list belong to more than one company. Each row shows state, date, capital, status and number, and the full record lists the companies it is easily confused with.
+- **The company number is explained.** It is a code for listing, industry, state, year, type and serial number, so the record splits it into those parts.
 
 ## Limits
 

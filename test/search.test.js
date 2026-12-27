@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseCsv, toCompanies } from '../src/csv.js';
-import { createSearch, MAX_QUERY } from '../src/search.js';
+import { createSearch, MAX_QUERY, readNumber } from '../src/search.js';
 import { editDistance, words } from '../src/text.js';
 
 const companies = toCompanies(readFileSync(new URL('../data/companies.csv', import.meta.url), 'utf8'));
@@ -111,4 +111,23 @@ test('empty, symbol-only and very long input are safe', () => {
 test('text helpers', () => {
   assert.equal(editDistance('girnar', 'girnra'), 1);
   assert.deepEqual(words('M/s Café Foods Pvt. Ltd.'), ['cafe', 'foods', 'private', 'limited']);
+});
+
+test('a company number is read into its parts, and agrees with the list', () => {
+  assert.deepEqual(readNumber('U26441RJ1988PLC100137'), { listed: 'U', industry: '26441', state: 'RJ', year: '1988', type: 'PLC', serial: '100137' });
+  assert.equal(readNumber('100137'), null);
+  for (const c of companies) {
+    const parts = readNumber(c.number);
+    assert.equal(parts.year, c.incorporated.slice(0, 4));
+    assert.equal(parts.type, c.name.includes('Private') ? 'PTC' : 'PLC');
+  }
+});
+
+test('lookalikes share the main words, never include the company itself, and are found together', () => {
+  const company = companies.find((c) => c.number === 'U26441RJ1988PLC100137');
+  const { query, list } = search.lookalikes(company);
+  assert.equal(query, 'bluepeak infra');
+  assert.ok(list.length && !list.includes(company));
+  const found = run(query).results.map((r) => r.company);
+  assert.ok([company, ...list].every((c) => found.includes(c)));
 });

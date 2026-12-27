@@ -1,7 +1,7 @@
 // The page: reads the form, asks the search engine, draws the answer.
 // What is searched lives in the address bar, so any result can be shared or reloaded.
 import { toCompanies } from './csv.js';
-import { createSearch, MAX_QUERY } from './search.js';
+import { createSearch, MAX_QUERY, readNumber } from './search.js';
 
 const PAGE = 20;
 const STATUS_HELP = {
@@ -18,6 +18,10 @@ const stateSelect = $('state');
 const statusGroup = $('status');
 let search;
 let shown = PAGE;
+let results = [];
+let selected = null;
+// Wide screens show the selected record beside the list. Narrow ones open it inside the list.
+const wide = matchMedia('(min-width: 64rem)');
 
 // Builds elements from text, never from HTML, so nothing typed or listed can run as code.
 function el(tag, props = {}, ...children) {
@@ -31,8 +35,7 @@ function el(tag, props = {}, ...children) {
 }
 
 const number = new Intl.NumberFormat('en-IN');
-const plural = (count, one, many) => `${number.format(count)} ${count === 1 ? one : many}`;
-const companiesText = (count) => plural(count, 'company', 'companies');
+const companiesText = (count) => `${number.format(count)} ${count === 1 ? 'company' : 'companies'}`;
 const date = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 function rupees(amount) {
   const short = (value) => value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -60,9 +63,14 @@ function go(change) {
 }
 
 function update({ keepPage = false } = {}) {
-  if (!keepPage) shown = PAGE;
   const asked = current();
   const found = search.run(asked);
+
+  results = found.results;
+  if (!keepPage) {
+    shown = PAGE;
+    selected = wide.matches ? results[0]?.company ?? null : null;
+  }
 
   const params = new URLSearchParams();
   if (asked.query.trim()) params.set('q', asked.query.trim().slice(0, 200));
@@ -73,10 +81,11 @@ function update({ keepPage = false } = {}) {
   } catch { /* Safari refuses very frequent updates. The search itself still works. */ }
 
   $('clear').hidden = !asked.query;
-  $('examples').hidden = Boolean(asked.query.trim());
+  $('examples').classList.toggle('used', Boolean(asked.query.trim()));
   drawCounts(found);
   $('summary').replaceChildren(...(found.results.length ? summary(found, asked) : nothing(found, asked)));
-  $('list').replaceChildren(...found.results.slice(0, shown).map((hit) => row(hit, asked)));
+  drawList();
+  drawRecord();
 
   const left = found.results.length - shown;
   $('more').hidden = left <= 0;
@@ -150,29 +159,74 @@ function nothing(found, asked) {
     ...ideas.map(({ query, count }) => action(`${query} (${number.format(count)})`, () => go({ query, state: '', status: '' }))), startAgain);
 }
 
-function row({ company, viaOldName }, asked) {
-  const twins = search.namesakes(company);
-  const fact = (label, value) => el('div', {}, el('dt', {}, label), el('dd', {}, value));
-  const alreadyNarrowed = asked.query.trim().toLowerCase() === company.name.toLowerCase();
-
-  return el('li', {},
-    el('div', { class: 'name' },
-      el('h2', {}, company.name),
-      company.oldName ? el('p', { class: viaOldName ? 'old found' : 'old' }, 'Earlier called ', el('span', {}, company.oldName)) : null,
-      el('p', { class: 'number' }, el('span', {}, company.number), copyButton(company.number))),
-    el('p', { class: 'status', 'data-status': company.status, title: STATUS_HELP[company.status] }, company.status),
-    el('dl', {},
-      fact('State', company.state),
-      fact('Registered on', date(company.incorporated)),
-      fact('Paid-up capital', rupees(company.capital))),
-    twins && !alreadyNarrowed
-      ? el('p', { class: 'twins' }, `${plural(twins, 'other company has', 'other companies have')} the same name. `,
-        el('button', { type: 'button', class: 'link', onclick: () => go({ query: company.name, state: '', status: '' }) }, 'Compare them'))
-      : null);
+function drawList() {
+  $('list').replaceChildren(...results.slice(0, shown).map(row));
 }
 
+function row({ company, viaOldName }) {
+  const open = company === selected;
+  const button = el('button', { type: 'button', class: 'pick', 'data-number': company.number }, company.name);
+  button.setAttribute(wide.matches ? 'aria-pressed' : 'aria-expanded', open);
+  return el('li', { class: open ? 'open' : undefined },
+    el('div', { class: 'row' },
+      el('h2', {}, button),
+      el('p', { class: 'status', 'data-status': company.status }, company.status),
+      company.oldName ? el('p', { class: viaOldName ? 'old found' : 'old' }, 'Earlier called ', el('span', {}, company.oldName)) : null,
+      el('p', { class: 'facts' }, ...[company.state, date(company.incorporated), `${rupees(company.capital)} capital`].map((text) => el('span', {}, text))),
+      el('p', { class: 'number' }, company.number)),
+    open && !wide.matches ? record(company) : null);
+}
+
+function select(company) {
+  selected = company === selected && !wide.matches ? null : company;
+  drawList();
+  drawRecord();
+  $('list').querySelector(`[data-number="${company.number}"]`)?.focus({ preventScroll: true });
+}
+
+function drawRecord() {
+  const side = $('record');
+  side.hidden = !wide.matches;
+  side.replaceChildren(selected ? record(selected) : blankRecord());
+}
+
+// The full record: what the number says, and which companies it is easily confused with.
+function record(company) {
+  const parts = readNumber(company.number);
+  const cell = (code, meaning) => el('div', {}, el('dt', {}, meaning), el('dd', {}, code));
+  const { query, list } = search.lookalikes(company);
+  const heading = (text) => el('h3', {}, text);
+
+  return el('article', { class: 'card' },
+    el('p', { class: 'stamp', 'data-status': company.status }, company.status),
+    el('p', { class: 'title' }, company.name),
+    company.oldName ? el('p', { class: 'old' }, `Earlier called ${company.oldName}`) : null,
+    el('p', { class: 'help' }, STATUS_HELP[company.status] ?? ''),
+    el('dl', { class: 'pair' },
+      el('div', {}, el('dt', {}, 'Registered on'), el('dd', {}, date(company.incorporated))),
+      el('div', {}, el('dt', {}, 'Paid-up capital'), el('dd', {}, rupees(company.capital)))),
+    heading('Company number'),
+    el('p', { class: 'full' }, el('span', {}, company.number), copyButton(company.number)),
+    parts ? el('dl', { class: 'parts' },
+      cell(parts.listed, parts.listed === 'L' ? 'Listed' : 'Unlisted'),
+      cell(parts.industry, 'Industry code'),
+      cell(parts.state, company.state),
+      cell(parts.year, 'Year'),
+      cell(parts.type, { PTC: 'Private', PLC: 'Public' }[parts.type] ?? 'Type'),
+      cell(parts.serial, 'Serial number')) : null,
+    list.length ? heading('Easily confused with') : null,
+    list.length ? el('ul', { class: 'alike' }, ...list.slice(0, 3).map((other) => el('li', {},
+      el('span', {}, other.name),
+      el('span', {}, `${other.state}, ${other.incorporated.slice(0, 4)}`),
+      el('span', { class: 'status', 'data-status': other.status }, other.status)))) : null,
+    list.length ? action(`See all ${list.length + 1} together`, () => go({ query, state: '', status: '' })) : null);
+}
+
+const blankRecord = () => el('div', { class: 'card blank', 'aria-hidden': 'true' },
+  el('p', { class: 'stamp' }, 'Not found'), ...Array.from({ length: 6 }, () => el('i')));
+
 function copyButton(text) {
-  const button = el('button', { type: 'button', class: 'link', 'aria-label': `Copy company number ${text}` }, 'Copy');
+  const button = el('button', { type: 'button', class: 'copy', 'aria-label': `Copy company number ${text}` }, 'Copy');
   button.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -189,7 +243,7 @@ function copyButton(text) {
 function buildFilters() {
   stateSelect.append(...search.states.map((state) => el('option', { value: state }, state)));
   statusGroup.append(...['', ...search.statuses].map((status) => {
-    const radio = el('input', { type: 'radio', name: 'status', value: status });
+    const radio = el('input', { type: 'radio', name: 'status', value: status, form: 'form' });
     radio.checked = !status;
     return el('label', {}, radio, el('span', {}, status || 'Any'), el('span', { class: 'n' }));
   }));
@@ -220,8 +274,15 @@ async function start() {
   if (typedWhileLoading) input.value = typedWhileLoading;
   update();
 
+  $('list').addEventListener('click', (event) => {
+    const box = event.target.closest('.row');
+    if (!box || String(getSelection())) return;
+    const { number: wanted } = box.querySelector('.pick').dataset;
+    select(results.find((hit) => hit.company.number === wanted).company);
+  });
+  wide.addEventListener('change', () => update());
   input.addEventListener('input', () => update());
-  form.addEventListener('change', (event) => { if (event.target !== input) update(); });
+  $('results').addEventListener('change', () => update());
   form.addEventListener('submit', (event) => { event.preventDefault(); input.blur(); });
   $('clear').addEventListener('click', () => { go({ query: '' }); input.focus(); });
   $('examples').addEventListener('click', (event) => {
@@ -234,9 +295,7 @@ async function start() {
     const firstNew = shown;
     shown += PAGE;
     update({ keepPage: true });
-    const item = $('list').children[firstNew];
-    item.tabIndex = -1;
-    item.focus({ preventScroll: true });
+    $('list').children[firstNew].querySelector('.pick').focus({ preventScroll: true });
   });
 }
 

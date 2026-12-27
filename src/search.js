@@ -16,6 +16,12 @@ const compact = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 // O/0 and I/1 are easily confused when a number is copied from paper.
 const unconfuse = (text) => text.replace(/o/g, '0').replace(/[il]/g, '1');
 
+// A company number is a code: U26441RJ1988PLC100137 says unlisted, industry, state, year, type, serial.
+export function readNumber(number) {
+  const [, listed, industry, state, year, type, serial] = number.match(/^([LU])(\d{5})([A-Z]{2})(\d{4})([A-Z]{3})(\d{6})$/) ?? [];
+  return listed ? { listed, industry, state, year, type, serial } : null;
+}
+
 export function createSearch(companies) {
   // Each company can be found through its current name and its old one.
   const entries = companies.flatMap((company) =>
@@ -215,11 +221,14 @@ export function createSearch(companies) {
       .slice(0, 3);
   }
 
-  // How many other companies read the same once brackets and "Pvt" / "Private" are ignored.
-  const nameKey = (company) => words(company.name).join(' ');
-  const sameName = new Map();
-  for (const company of companies) sameName.set(nameKey(company), (sameName.get(nameKey(company)) ?? 0) + 1);
-  const namesakes = (company) => sameName.get(nameKey(company)) - 1;
+  // Companies that are easy to mix up: same main words, whatever the "India", "Private" or "Limited" around them.
+  const mainWords = (company) => words(company.name).filter((word) => !LEGAL.has(word) && word !== 'india').join(' ');
+  const families = new Map();
+  for (const company of companies) families.set(mainWords(company), [...(families.get(mainWords(company)) ?? []), company]);
+  const lookalikes = (company) => ({
+    query: mainWords(company),
+    list: families.get(mainWords(company)).filter((other) => other !== company),
+  });
 
-  return { run, suggestions, states, statuses, namesakes };
+  return { run, suggestions, states, statuses, lookalikes };
 }
