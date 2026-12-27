@@ -1,5 +1,7 @@
 # Company search
 
+**[Open the live page](https://saket207.github.io/company-search/)**
+
 Find a company by its name, old name or company number, even when the spelling is off. Built for FileSure's take-home project over their list of 600 made-up companies.
 
 | You type | You get |
