@@ -10,6 +10,8 @@ Find a company by its name, old name or company number, even when the spelling i
 | `Everline Foods Pvt Ltd` | Quillon Agro India Private Limited, which used to have that name |
 | `100137` | The company whose number ends in those digits |
 | `bluepeak kerala` | Bluepeak companies in Kerala |
+| `manthan struck off` | Manthan companies with the status "Strike Off" |
+| `blupik` | Bluepeak companies, matched by how the word sounds |
 | `zomato foods` | A clear "no match", the word that failed, and a search that does work |
 
 It also shows all 600 companies as dots on a map of their states, which light up as you type. You can compare up to three companies side by side, sort, download the results as CSV, and share any search by its link. Press `/` to search and the arrow keys to walk through results.
@@ -54,6 +56,8 @@ results             <-  src/app.js      draws rows, or explains why there are no
 - **Every word that matters must match.** Otherwise "zomato foods" would list every food company and look like an answer. "Private" and "Limited" only change the order.
 - **Corrections are shown, never silent.** On a company register, a confident wrong match is worse than none.
 - **Indian spellings are folded together.** V/W, S/SH, I/EE and similar swaps are treated as the same sound before typing mistakes are counted.
+- **A state or status can be typed.** "Struck off", "merged" and "liquidation" are understood as the statuses in the list. If that filter hides every match, the page says so instead of claiming the name does not exist.
+- **Sound is the last resort.** A word is compared by sound only when no spelling is close, so it cannot push out a better match.
 - **Near-twins are pointed out.** 132 names in the list belong to more than one company. Each row shows state, date, capital, status and number, and the full record lists the companies it is easily confused with. Comparing them highlights only what differs.
 - **The company number is explained.** It is a code for listing, industry, state, year, type and serial number, so the record splits it into those parts.
 

@@ -46,6 +46,7 @@ test('a number copied with O for 0, or one wrong digit, still finds the company'
 for (const [typed, expected] of [
   ['blue peek infra', 'Bluepeak Infra'],
   ['bluepeakinfra', 'Bluepeak Infra'],
+  ['blupik', 'Bluepeak'],
   ['wasundara packging', 'Vasundhra Packaging'],
   ['zefirus logistics', 'Zephyrus Logistics'],
   ['yashodip steel', 'Yashodeep Steels'],
@@ -96,6 +97,44 @@ test('state and status filters combine, and a state can be typed', () => {
   assert.ok(both.length && both.every(({ company }) => company.state === 'Kerala' && company.status === 'Active'));
   assert.equal(both.length, companies.filter((c) => c.state === 'Kerala' && c.status === 'Active').length);
   assert.ok(run('bluepeak tamil nadu').results.every(({ company }) => company.state === 'Tamil Nadu'));
+});
+
+test('status words in the query filter by status', () => {
+  const active = run('girnar active');
+  assert.equal(active.statusInQuery, 'Active');
+  assert.ok(active.results.length > 0 && active.results.every(({ company }) => company.status === 'Active'));
+
+  const onlyActive = run('active');
+  assert.equal(onlyActive.kind, 'status');
+  assert.equal(onlyActive.statusInQuery, 'Active');
+  assert.equal(onlyActive.results.length, companies.filter((c) => c.status === 'Active').length);
+});
+
+test('status aliases resolve common phrasing', () => {
+  const struckOff = run('manthan struck off');
+  assert.equal(struckOff.statusInQuery, 'Strike Off');
+  assert.ok(struckOff.results.every(({ company }) => company.status === 'Strike Off'));
+
+  for (const [typed, expectedStatus] of [
+    ['struck off', 'Strike Off'],
+    ['strikeoff', 'Strike Off'],
+    ['write off', 'Strike Off'],
+    ['merged', 'Amalgamated'],
+    ['liquidation', 'Under Liquidation'],
+  ]) {
+    const found = run(typed);
+    assert.equal(found.kind, 'status', typed);
+    assert.equal(found.statusInQuery, expectedStatus, typed);
+    assert.ok(found.results.every(({ company }) => company.status === expectedStatus), typed);
+  }
+});
+
+test('a typed status that hides every match still counts the name matches', () => {
+  const found = run('bluepeak infra struck off');
+  assert.equal(found.statusInQuery, 'Strike Off');
+  assert.equal(found.results.length, 0);
+  assert.equal(found.nameHitCount, 3);
+  assert.deepEqual(found.missing, []);
 });
 
 test('empty, symbol-only and very long input are safe', () => {

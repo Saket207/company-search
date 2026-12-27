@@ -1,6 +1,6 @@
 // The search engine. It knows nothing about the page, so it can be tested on its own.
 //
-//   query -> find a state in it -> number search, or:
+//   query -> find a state and a status in it -> number search, or:
 //   name search: 1. match each typed word to words that exist in the list
 //                2. keep companies that contain every typed word
 //                3. put the closest whole name first
@@ -11,6 +11,25 @@ const LEGAL = new Set(['private', 'limited', 'llp']);
 // A current name beats an equally close old one.
 const OLD_NAME_FACTOR = 0.95;
 const STATE_CODE = /^[lu]\d{5}/;
+
+// Other ways people type a status, by its name in the list. A longer phrase wins over a shorter one.
+const STATUS_ALIASES = {
+  'Strike Off': ['struck off', 'struckoff', 'strikeoff', 'struck', 'write off', 'written off'],
+  Amalgamated: ['merged'],
+  'Under Liquidation': ['in liquidation', 'liquidation'],
+};
+
+// How a word sounds, for spellings with too many slips to compare by letter: "blupik" and "bluepeak" are both "blapak".
+const soundOf = (word) => word
+  .replace(/ph/g, 'f')
+  .replace(/ck/g, 'k')
+  .replace(/c(?=[eiy])/g, 's')
+  .replace(/c/g, 'k')
+  .replace(/qu/g, 'kw')
+  .replace(/w/g, 'v')
+  .replace(/(.)\1+/g, '$1')
+  .replace(/[aeiou]+/g, 'a')
+  .replace(/a$/, '');
 
 const compact = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
 // O/0 and I/1 are easily confused when a number is copied from paper.
@@ -44,16 +63,28 @@ export function createSearch(companies) {
     for (const word of new Set(entry.words)) seenIn.set(word, (seenIn.get(word) ?? 0) + 1);
   }
   const vocabulary = [...seenIn.keys()];
+  const wordsBySound = new Map();
+  for (const word of vocabulary) wordsBySound.set(soundOf(word), [...(wordsBySound.get(soundOf(word)) ?? []), word]);
   const weight = (word) => Math.log(1 + entries.length / (seenIn.get(word) ?? 1));
 
   const states = [...new Set(companies.map((company) => company.state))].sort();
   const statuses = [...new Set(companies.map((company) => company.status))].sort();
+  const longestFirst = (phrases) => phrases.sort((a, b) => b.phrase.length - a.phrase.length);
+  const statePhrases = longestFirst(states.map((state) => ({ value: state, phrase: words(state) })));
+  const statusPhrases = longestFirst(statuses.flatMap((status) =>
+    [status, ...(STATUS_ALIASES[status] ?? [])].map((text) => ({ value: status, phrase: words(text) }))));
+  const everything = companies.map((company) => ({ company, viaOldName: false }))
+    .sort((a, b) => a.company.name.localeCompare(b.company.name) || a.company.incorporated.localeCompare(b.company.incorporated));
 
   // Known words that a typed word could mean, as word -> similarity.
   function meanings(typed) {
     if (seenIn.has(typed)) return new Map([[typed, 1]]);
     const scored = vocabulary.map((word) => [word, similarity(typed, word)]).filter(([, score]) => score > 0);
-    const best = Math.max(0, ...scored.map(([, score]) => score));
+    if (!scored.length) {
+      const sound = soundOf(typed);
+      return new Map((sound.length < 3 ? [] : wordsBySound.get(sound) ?? []).map((word) => [word, 0.7]));
+    }
+    const best = Math.max(...scored.map(([, score]) => score));
     return new Map(scored.filter(([, score]) => score >= best - 0.1));
   }
   const strength = (meaning) => Math.max(0, ...meaning.values());
@@ -153,17 +184,17 @@ export function createSearch(companies) {
     return { list: near.filter(({ slips }) => slips === closest).map(({ company }) => company), corrected: true };
   }
 
-  // "bluepeak kerala": people add the place they know, so a state name works as a filter.
-  function takeState(typedWords) {
-    for (const state of states) {
-      const name = words(state);
-      for (let i = 0; i + name.length <= typedWords.length; i++) {
-        if (name.every((word, j) => typedWords[i + j] === word) && !name.every((word) => seenIn.has(word))) {
-          return { state, rest: [...typedWords.slice(0, i), ...typedWords.slice(i + name.length)] };
+  // "bluepeak kerala", "girnar struck off": a state or status typed beside a name works as a filter.
+  function takePhrase(typedWords, phrases) {
+    for (const { value, phrase } of phrases) {
+      if (phrase.every((word) => seenIn.has(word))) continue;
+      for (let i = 0; i + phrase.length <= typedWords.length; i++) {
+        if (phrase.every((word, j) => typedWords[i + j] === word)) {
+          return { value, rest: [...typedWords.slice(0, i), ...typedWords.slice(i + phrase.length)] };
         }
       }
     }
-    return { state: '', rest: typedWords };
+    return { value: '', rest: typedWords };
   }
 
   const isNumber = (text) => {
@@ -174,30 +205,34 @@ export function createSearch(companies) {
   function find(rawQuery) {
     const typed = rawQuery.trim().replace(/\s+/g, ' ');
     const query = typed.slice(0, MAX_QUERY);
-    const base = { query, tooLong: typed.length > MAX_QUERY, kind: 'name', stateInQuery: '', corrections: [], missing: [], hits: [] };
-    const everything = () => companies.map((company) => ({ company, viaOldName: false }))
-      .sort((a, b) => a.company.name.localeCompare(b.company.name) || a.company.incorporated.localeCompare(b.company.incorporated));
+    const base = { query, tooLong: typed.length > MAX_QUERY, kind: 'name', stateInQuery: '', statusInQuery: '', corrections: [], missing: [], hits: [] };
 
-    if (!typed) return { ...base, kind: 'empty', hits: everything() };
+    if (!typed) return { ...base, kind: 'empty', hits: everything };
     if (!compact(query)) return { ...base, kind: 'unreadable' };
     if (isNumber(query)) {
       const { list, corrected } = searchNumbers(query);
       return { ...base, kind: 'number', corrected, hits: list.map((company) => ({ company, viaOldName: false })) };
     }
 
-    const { state, rest } = takeState(words(query));
-    if (!rest.length) return { ...base, kind: 'state', stateInQuery: state, hits: everything().filter((hit) => hit.company.state === state) };
+    const { value: state, rest: afterState } = takePhrase(words(query), statePhrases);
+    const { value: status, rest } = takePhrase(afterState, statusPhrases);
+    const typedFilters = ({ company }) => (!state || company.state === state) && (!status || company.status === status);
+    if (!rest.length) {
+      return { ...base, kind: state ? 'state' : 'status', stateInQuery: state, statusInQuery: status, hits: everything.filter(typedFilters) };
+    }
 
     // A number beside a name ("bluepeak 1993") narrows by company number, which includes the year.
     const digits = rest.filter((word) => /^\d{3,}$/.test(word));
     const terms = understand(rest.filter((word) => !digits.includes(word)));
-    const hits = (terms.length ? searchNames(terms, query) : everything()).filter(({ company }) =>
-      (!state || company.state === state) && digits.every((part) => company.number.includes(part)));
+    const nameHits = (terms.length ? searchNames(terms, query) : everything)
+      .filter(({ company }) => digits.every((part) => company.number.includes(part)));
 
     return {
       ...base,
       stateInQuery: state,
-      hits,
+      statusInQuery: status,
+      hits: nameHits.filter(typedFilters),
+      nameHitCount: nameHits.length, // tells "no such name" apart from "that name, but not with that state or status"
       missing: terms.filter((term) => !term.meaning.size).map((term) => term.typed),
       understood: terms.filter((term) => term.meaning.size && !LEGAL.has(term.typed)).map((term) => term.typed),
       corrections: terms.filter((term) => term.meaning.size && !isPlain(term)).map(({ typed: from, meaning }) => ({

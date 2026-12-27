@@ -107,7 +107,8 @@ function summary(found, asked) {
     notes.push(`Nothing is spelled exactly that way, so we read ${fixed}.`);
   }
   if (found.corrected) notes.push('No company has exactly that number. These are the closest, so check every digit.');
-  if (found.stateInQuery && found.kind === 'name') notes.push(`Showing only companies in ${found.stateInQuery}, because you typed the state.`);
+  if (found.stateInQuery && found.kind !== 'state') notes.push(`Showing only companies in ${found.stateInQuery}, because you typed the state.`);
+  if (found.statusInQuery) notes.push(`Showing only companies with status “${found.statusInQuery}”, because you typed the status.`);
   if (asked.status) notes.push(`${asked.status}: ${STATUS_HELP[asked.status] ?? ''}`);
   return [...lines, ...notes.map((note) => el('p', { class: 'note' }, note))];
 }
@@ -141,9 +142,10 @@ function nothing(found, asked) {
 
   const ideas = search.suggestions(found);
   const cut = found.tooLong ? `Only the first ${MAX_QUERY} characters were searched. ` : '';
+  const typed = [found.stateInQuery && `in ${found.stateInQuery}`, found.statusInQuery && `with status “${found.statusInQuery}”`].filter(Boolean).join(' ');
   const why = found.missing.length
     ? `No company on this list has a word like ${[...new Set(found.missing)].slice(0, 3).map((word) => `“${word.slice(0, 40)}”`).join(' or ')}.`
-    : found.stateInQuery ? `Nothing with that name is registered in ${found.stateInQuery}.` : 'Those words appear in different companies, but never together.';
+    : found.nameHitCount ? `${companiesText(found.nameHitCount)} ${found.nameHitCount === 1 ? 'has' : 'have'} that name, but none ${typed}.` : 'Those words appear in different companies, but never together.';
   const next = ideas.length
     ? 'You can search for part of it instead:'
     : 'Try the first word of the name only, a name the company used before, or its company number.';
