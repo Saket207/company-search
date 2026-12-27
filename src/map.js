@@ -41,6 +41,7 @@ export function createMap(root, companies, onState) {
 
   let scale = 1;
   let frame = 0;
+  let lastDrawn = 0;
   const pen = canvas.getContext('2d');
 
   function draw() {
@@ -48,7 +49,11 @@ export function createMap(root, companies, onState) {
     pen.setTransform(scale, 0, 0, scale, 0, 0);
     pen.clearRect(0, 0, WIDTH, HEIGHT);
     let moving = false;
-    const ease = still.matches ? 1 : 0.14;
+    // Measured in time, not frames, so slow computers finish the movement just as soon.
+    const now = performance.now();
+    const passed = Math.min(now - lastDrawn, 400);
+    lastDrawn = now;
+    const ease = still.matches ? 1 : 1 - Math.exp(-passed / 120);
     for (const dot of dots) {
       dot.px += (dot.x - dot.px) * ease;
       dot.py += (dot.y - dot.py) * ease;
@@ -69,7 +74,11 @@ export function createMap(root, companies, onState) {
     }
     if (moving) redraw();
   }
-  function redraw() { frame ||= requestAnimationFrame(draw); }
+  function redraw() {
+    if (frame) return;
+    if (performance.now() - lastDrawn > 400) lastDrawn = performance.now();
+    frame = requestAnimationFrame(draw);
+  }
 
   new ResizeObserver(() => {
     if (!root.clientWidth) return;
