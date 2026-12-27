@@ -34,7 +34,7 @@ main:focus { outline: none; }
 
 /* Search */
 .hero { position: relative; padding: 2.25rem 0 1.5rem; color: #fff; }
-.hero::before { content: ''; position: absolute; inset: 0 -100vmax; z-index: -1; background: var(--plum); }
+.hero { background: var(--plum); box-shadow: 0 0 0 100vmax var(--plum); clip-path: inset(0 -100vmax); }
 .hero :focus-visible { outline-color: var(--marigold); }
 h1 { font-size: clamp(2.1rem, 1.4rem + 3vw, 3.5rem); font-weight: 650; line-height: 1.05; letter-spacing: -.035em; text-wrap: balance; }
 .lead { margin-top: .75rem; color: #dccde8; font-size: 1.0625rem; text-wrap: pretty; }
