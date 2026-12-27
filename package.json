@@ -1,0 +1,11 @@
+{
+  "name": "company-search",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Forgiving search over a list of 600 made-up Indian companies",
+  "scripts": {
+    "start": "npx --yes serve .",
+    "test": "node --test"
+  }
+}
