@@ -13,43 +13,72 @@
 </head>
 <body>
   <a class="skip" href="#results">Skip to results</a>
-  <div class="page">
-    <header class="hero">
-      <h1>Find the right company</h1>
-      <p class="lead">Type its name, an old name or its company number. A close spelling is enough.</p>
 
-      <form id="form" role="search" action="./">
-        <div class="field">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4.5 4.5"/></svg>
-          <input id="query" name="q" type="text" inputmode="search" enterkeyhint="search" aria-label="Company name, old name or company number"
-            placeholder="Company name or number" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-          <button id="clear" type="button" aria-label="Clear search" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
-          </button>
-        </div>
-      </form>
-      <ul class="examples" id="examples" aria-label="Example searches">
-        <li><a href="?q=blue+peek+infra" data-query="blue peek infra">blue peek infra</a> misspelt</li>
-        <li><a href="?q=Everline+Foods" data-query="Everline Foods">Everline Foods</a> old name</li>
-        <li><a href="?q=100137" data-query="100137">100137</a> last 6 digits</li>
-      </ul>
-    </header>
+  <header class="hero">
+    <div class="wrap">
+      <div class="ask">
+        <h1>Find the right company</h1>
+        <p class="lead">Type its name, an old name or its company number. A close spelling is enough.</p>
+        <form id="form" role="search" action="./">
+          <div class="field">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4.5 4.5"/></svg>
+            <input id="query" name="q" type="text" inputmode="search" enterkeyhint="search" aria-label="Company name, old name or company number"
+              placeholder="Company name or number" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+            <kbd id="slash" title="Press / to search">/</kbd>
+            <button id="clear" type="button" aria-label="Clear search" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+        </form>
+        <ul class="examples" id="examples" aria-label="Example searches">
+          <li><a href="?q=blue+peek+infra" data-query="blue peek infra">blue peek infra</a> misspelt</li>
+          <li><a href="?q=Everline+Foods" data-query="Everline Foods">Everline Foods</a> old name</li>
+          <li><a href="?q=100137" data-query="100137">100137</a> last 6 digits</li>
+        </ul>
+      </div>
+      <div class="picture">
+        <div id="map" role="group" aria-label="Companies by state. Choose a state to filter."></div>
+        <p>Each dot is a company. Pick a state to filter.</p>
+      </div>
+    </div>
+  </header>
 
+  <div class="wrap page">
     <main id="results" tabindex="-1">
-      <div class="filters">
-        <label class="state">State
+      <fieldset id="status"><legend>Status</legend></fieldset>
+      <div class="pickers">
+        <label>State
           <select id="state" name="state" form="form"><option value="">All states</option></select>
         </label>
-        <fieldset id="status"><legend>Status</legend></fieldset>
+        <label>Sort
+          <select id="sort" name="sort" form="form">
+            <option value="">Best match</option>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="largest">Highest capital</option>
+            <option value="smallest">Lowest capital</option>
+          </select>
+        </label>
       </div>
       <div id="summary" role="status"><p class="count">Loading companies…</p></div>
       <ol id="list"></ol>
-      <button id="more" class="button" type="button" hidden></button>
+      <div class="actions after">
+        <button id="more" class="button" type="button" hidden></button>
+        <button id="download" class="button" type="button" hidden></button>
+      </div>
       <noscript>This search needs JavaScript. Please turn it on and reload the page.</noscript>
       <footer>All 600 companies on this page are made up. This is a take-home project, not an official register.</footer>
     </main>
-
     <aside id="record" aria-label="Selected company"></aside>
   </div>
+
+  <div id="dock" role="region" aria-label="Companies to compare" hidden></div>
+  <dialog id="compare" aria-labelledby="compare-title">
+    <div class="bar">
+      <h2 id="compare-title">Compare companies</h2>
+      <form method="dialog"><button class="button">Close</button></form>
+    </div>
+    <div id="compare-body"></div>
+  </dialog>
 </body>
 </html>

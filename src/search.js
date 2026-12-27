@@ -22,6 +22,15 @@ export function readNumber(number) {
   return listed ? { listed, industry, state, year, type, serial } : null;
 }
 
+// Any other value, such as "", keeps the best match first.
+const ORDERS = {
+  newest: (a, b) => b.incorporated.localeCompare(a.incorporated),
+  oldest: (a, b) => a.incorporated.localeCompare(b.incorporated),
+  largest: (a, b) => b.capital - a.capital,
+  smallest: (a, b) => a.capital - b.capital,
+};
+const order = (hits, sort) => (Object.hasOwn(ORDERS, sort) ? hits.toSorted((a, b) => ORDERS[sort](a.company, b.company)) : hits);
+
 export function createSearch(companies) {
   // Each company can be found through its current name and its old one.
   const entries = companies.flatMap((company) =>
@@ -199,14 +208,14 @@ export function createSearch(companies) {
   const isPlain = ({ typed, meaning }) => [...meaning.keys()].some((word) => word.startsWith(typed.replace(' ', '')));
 
   // Filters come after the search, so the page can say how many matches a filter is hiding.
-  function run({ query = '', state = '', status = '' }) {
+  function run({ query = '', state = '', status = '', sort = '' }) {
     const found = find(query);
     const inState = (hit) => !state || hit.company.state === state;
     const inStatus = (hit) => !status || hit.company.status === status;
     const tally = (hits, key) => hits.reduce((counts, hit) => counts.set(hit.company[key], (counts.get(hit.company[key]) ?? 0) + 1), new Map());
     return {
       ...found,
-      results: found.hits.filter((hit) => inState(hit) && inStatus(hit)),
+      results: order(found.hits.filter((hit) => inState(hit) && inStatus(hit)), sort),
       stateCounts: tally(found.hits.filter(inStatus), 'state'),
       statusCounts: tally(found.hits.filter(inState), 'status'),
     };
@@ -230,5 +239,8 @@ export function createSearch(companies) {
     list: families.get(mainWords(company)).filter((other) => other !== company),
   });
 
-  return { run, suggestions, states, statuses, lookalikes };
+  const capitals = companies.map((company) => company.capital).sort((a, b) => a - b);
+  const capitalRank = (company) => Math.floor((capitals.filter((capital) => capital < company.capital).length / capitals.length) * 100);
+
+  return { run, suggestions, states, statuses, lookalikes, capitalRank };
 }

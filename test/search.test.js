@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseCsv, toCompanies } from '../src/csv.js';
+import { parseCsv, toCompanies, toCsv } from '../src/csv.js';
 import { createSearch, MAX_QUERY, readNumber } from '../src/search.js';
 import { editDistance, words } from '../src/text.js';
 
@@ -130,4 +130,18 @@ test('lookalikes share the main words, never include the company itself, and are
   assert.ok(list.length && !list.includes(company));
   const found = run(query).results.map((r) => r.company);
   assert.ok([company, ...list].every((c) => found.includes(c)));
+});
+
+test('sorting changes the order and nothing else', () => {
+  const plain = run('steels').results.map((r) => r.company);
+  const newest = run('steels', { sort: 'newest' }).results.map((r) => r.company);
+  const largest = run('steels', { sort: 'largest' }).results.map((r) => r.company);
+  assert.deepEqual(new Set(newest), new Set(plain));
+  assert.ok(newest.every((c, i) => !i || newest[i - 1].incorporated >= c.incorporated));
+  assert.ok(largest.every((c, i) => !i || largest[i - 1].capital >= c.capital));
+  assert.deepEqual(run('steels', { sort: 'constructor' }).results.map((r) => r.company), plain);
+});
+
+test('a downloaded list reads back exactly as it was', () => {
+  assert.deepEqual(toCompanies(toCsv(companies)), companies);
 });

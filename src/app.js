@@ -1,59 +1,42 @@
 // The page: reads the form, asks the search engine, draws the answer.
 // What is searched lives in the address bar, so any result can be shared or reloaded.
-import { toCompanies } from './csv.js';
-import { createSearch, MAX_QUERY, readNumber } from './search.js';
+import { toCompanies, toCsv } from './csv.js';
+import { action, companiesText, date, el, number, rupees, STATUS_HELP } from './dom.js';
+import { createMap } from './map.js';
+import { blankRecord, comparison, record } from './record.js';
+import { createSearch, MAX_QUERY } from './search.js';
 
 const PAGE = 20;
-const STATUS_HELP = {
-  Active: 'Registered and in business.',
-  Amalgamated: 'Merged into another company.',
-  'Strike Off': 'Removed from the register.',
-  'Under Liquidation': 'Being closed down, with its assets sold to pay what it owes.',
-};
+const MAX_COMPARE = 3;
 
 const $ = (id) => document.getElementById(id);
 const form = $('form');
 const input = $('query');
 const stateSelect = $('state');
 const statusGroup = $('status');
+const sortSelect = $('sort');
 let search;
+let map;
 let shown = PAGE;
 let results = [];
 let selected = null;
+let compared = [];
 // Wide screens show the selected record beside the list. Narrow ones open it inside the list.
 const wide = matchMedia('(min-width: 64rem)');
-
-// Builds elements from text, never from HTML, so nothing typed or listed can run as code.
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else if (value !== undefined) node.setAttribute(key, value);
-  }
-  node.append(...children.filter((child) => child !== null && child !== undefined));
-  return node;
-}
-
-const number = new Intl.NumberFormat('en-IN');
-const companiesText = (count) => `${number.format(count)} ${count === 1 ? 'company' : 'companies'}`;
-const date = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-function rupees(amount) {
-  const short = (value) => value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
-  if (amount >= 1e7) return `₹${short(amount / 1e7)} crore`;
-  if (amount >= 1e5) return `₹${short(amount / 1e5)} lakh`;
-  return `₹${number.format(amount)}`;
-}
 
 const current = () => ({
   query: input.value,
   state: stateSelect.value,
   status: form.elements.status?.value ?? '',
+  sort: sortSelect.value,
 });
 
-function setForm({ query = input.value, state = stateSelect.value, status = current().status }) {
+function setForm({ query = input.value, state = stateSelect.value, status = current().status, sort = sortSelect.value }) {
   input.value = query;
   stateSelect.value = search.states.includes(state) ? state : '';
   form.elements.status.value = search.statuses.includes(status) ? status : '';
+  sortSelect.value = sort;
+  if (sortSelect.selectedIndex < 0) sortSelect.value = '';
 }
 
 function go(change) {
@@ -76,13 +59,24 @@ function update({ keepPage = false } = {}) {
   if (asked.query.trim()) params.set('q', asked.query.trim().slice(0, 200));
   if (asked.state) params.set('state', asked.state);
   if (asked.status) params.set('status', asked.status);
+  if (asked.sort) params.set('sort', asked.sort);
   try {
     history.replaceState(null, '', params.size ? `?${params}` : location.pathname);
   } catch { /* Safari refuses very frequent updates. The search itself still works. */ }
 
   $('clear').hidden = !asked.query;
-  $('examples').classList.toggle('used', Boolean(asked.query.trim()));
+  $('slash').hidden = Boolean(asked.query);
+  document.body.classList.toggle('searching', Boolean(asked.query.trim()));
+  sortSelect.options[0].textContent = asked.query.trim() ? 'Best match' : 'Name, A to Z';
   drawCounts(found);
+  map.show({
+    matches: results.map((hit) => hit.company),
+    counts: found.stateCounts,
+    state: asked.state,
+    everything: results.length === found.hits.length && found.kind === 'empty',
+  });
+  $('download').hidden = !results.length;
+  $('download').textContent = `Download ${companiesText(results.length)} as CSV`;
   $('summary').replaceChildren(...(found.results.length ? summary(found, asked) : nothing(found, asked)));
   drawList();
   drawRecord();
@@ -117,8 +111,6 @@ function summary(found, asked) {
   if (asked.status) notes.push(`${asked.status}: ${STATUS_HELP[asked.status] ?? ''}`);
   return [...lines, ...notes.map((note) => el('p', { class: 'note' }, note))];
 }
-
-const action = (text, onclick) => el('button', { type: 'button', class: 'button', onclick }, text);
 
 // Every dead end says why, then offers a way out that is known to work.
 function nothing(found, asked) {
@@ -167,77 +159,76 @@ function row({ company, viaOldName }) {
   const open = company === selected;
   const button = el('button', { type: 'button', class: 'pick', 'data-number': company.number }, company.name);
   button.setAttribute(wide.matches ? 'aria-pressed' : 'aria-expanded', open);
+  const tick = el('input', { type: 'checkbox', 'aria-label': `Compare ${company.name}, ${company.state}`, onchange: () => toggleCompare(company) });
+  tick.checked = compared.includes(company);
   return el('li', { class: open ? 'open' : undefined },
     el('div', { class: 'row' },
       el('h2', {}, button),
       el('p', { class: 'status', 'data-status': company.status }, company.status),
       company.oldName ? el('p', { class: viaOldName ? 'old found' : 'old' }, 'Earlier called ', el('span', {}, company.oldName)) : null,
       el('p', { class: 'facts' }, ...[company.state, date(company.incorporated), `${rupees(company.capital)} capital`].map((text) => el('span', {}, text))),
-      el('p', { class: 'number' }, company.number)),
-    open && !wide.matches ? record(company) : null);
+      el('p', { class: 'number' }, company.number),
+      el('label', { class: 'tick' }, tick, 'Compare')),
+    open && !wide.matches ? fullRecord(company) : null);
 }
 
-function select(company) {
+const fullRecord = (company) => record(company, {
+  search,
+  onTogether: (query) => go({ query, state: '', status: '' }),
+  onCompare: openCompare,
+});
+
+function select(company, { focus = true } = {}) {
   selected = company === selected && !wide.matches ? null : company;
   drawList();
   drawRecord();
-  $('list').querySelector(`[data-number="${company.number}"]`)?.focus({ preventScroll: true });
+  const button = $('list').querySelector(`[data-number="${company.number}"]`);
+  if (focus) button?.focus({ preventScroll: true });
+  return button;
 }
 
 function drawRecord() {
   const side = $('record');
   side.hidden = !wide.matches;
-  side.replaceChildren(selected ? record(selected) : blankRecord());
+  side.replaceChildren(selected ? fullRecord(selected) : blankRecord());
+  map.choose(selected);
 }
 
-// The full record: what the number says, and which companies it is easily confused with.
-function record(company) {
-  const parts = readNumber(company.number);
-  const cell = (code, meaning) => el('div', {}, el('dt', {}, meaning), el('dd', {}, code));
-  const { query, list } = search.lookalikes(company);
-  const heading = (text) => el('h3', {}, text);
-
-  return el('article', { class: 'card' },
-    el('p', { class: 'stamp', 'data-status': company.status }, company.status),
-    el('p', { class: 'title' }, company.name),
-    company.oldName ? el('p', { class: 'old' }, `Earlier called ${company.oldName}`) : null,
-    el('p', { class: 'help' }, STATUS_HELP[company.status] ?? ''),
-    el('dl', { class: 'pair' },
-      el('div', {}, el('dt', {}, 'Registered on'), el('dd', {}, date(company.incorporated))),
-      el('div', {}, el('dt', {}, 'Paid-up capital'), el('dd', {}, rupees(company.capital)))),
-    heading('Company number'),
-    el('p', { class: 'full' }, el('span', {}, company.number), copyButton(company.number)),
-    parts ? el('dl', { class: 'parts' },
-      cell(parts.listed, parts.listed === 'L' ? 'Listed' : 'Unlisted'),
-      cell(parts.industry, 'Industry code'),
-      cell(parts.state, company.state),
-      cell(parts.year, 'Year'),
-      cell(parts.type, { PTC: 'Private', PLC: 'Public' }[parts.type] ?? 'Type'),
-      cell(parts.serial, 'Serial number')) : null,
-    list.length ? heading('Easily confused with') : null,
-    list.length ? el('ul', { class: 'alike' }, ...list.slice(0, 3).map((other) => el('li', {},
-      el('span', {}, other.name),
-      el('span', {}, `${other.state}, ${other.incorporated.slice(0, 4)}`),
-      el('span', { class: 'status', 'data-status': other.status }, other.status)))) : null,
-    list.length ? action(`See all ${list.length + 1} together`, () => go({ query, state: '', status: '' })) : null);
+// Arrow keys walk through the results without leaving the search box.
+function step(by) {
+  const at = results.findIndex((hit) => hit.company === selected);
+  const next = results[Math.min(Math.max(at + by, 0), Math.min(shown, results.length) - 1)];
+  if (next && next.company !== selected) select(next.company, { focus: false })?.closest('li').scrollIntoView({ block: 'nearest' });
 }
 
-const blankRecord = () => el('div', { class: 'card blank', 'aria-hidden': 'true' },
-  el('p', { class: 'stamp' }, 'Not found'), ...Array.from({ length: 6 }, () => el('i')));
+function toggleCompare(company) {
+  if (compared.includes(company)) compared = compared.filter((other) => other !== company);
+  else compared = [...compared, company].slice(-MAX_COMPARE);
+  for (const tick of $('list').querySelectorAll('.tick input')) {
+    const wanted = tick.closest('.row').querySelector('.pick').dataset.number;
+    tick.checked = compared.some((other) => other.number === wanted);
+  }
+  drawDock();
+}
 
-function copyButton(text) {
-  const button = el('button', { type: 'button', class: 'copy', 'aria-label': `Copy company number ${text}` }, 'Copy');
-  button.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      button.textContent = 'Copied';
-    } catch {
-      getSelection().selectAllChildren(button.previousElementSibling);
-      button.textContent = 'Selected';
-    }
-    setTimeout(() => { button.textContent = 'Copy'; }, 1500);
-  });
-  return button;
+function drawDock() {
+  $('dock').hidden = !compared.length;
+  const text = compared.length === 1 ? '1 company picked. Pick one more.' : `${compared.length} companies picked`;
+  $('dock').replaceChildren(
+    el('p', { role: 'status' }, text),
+    compared.length > 1 ? action('Compare', () => openCompare(compared), { class: 'button main' }) : '',
+    action('Clear', () => { compared.slice().forEach(toggleCompare); input.focus({ preventScroll: true }); }));
+}
+
+function openCompare(companies) {
+  $('compare-body').replaceChildren(...comparison(companies));
+  $('compare').showModal();
+}
+
+function download() {
+  const url = URL.createObjectURL(new Blob([toCsv(results.map((hit) => hit.company))], { type: 'text/csv' }));
+  el('a', { href: url, download: 'companies.csv' }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function buildFilters() {
@@ -251,14 +242,19 @@ function buildFilters() {
 
 function readAddress() {
   const params = new URLSearchParams(location.search);
-  setForm({ query: params.get('q') ?? '', state: params.get('state') ?? '', status: params.get('status') ?? '' });
+  setForm({ query: params.get('q') ?? '', state: params.get('state') ?? '', status: params.get('status') ?? '', sort: params.get('sort') ?? '' });
 }
 
 async function start() {
   try {
     const response = await fetch('data/companies.csv');
     if (!response.ok) throw new Error(`The company list answered ${response.status}`);
-    search = createSearch(toCompanies(await response.text()));
+    const companies = toCompanies(await response.text());
+    search = createSearch(companies);
+    map = createMap($('map'), companies, (state) => {
+      setForm({ state: stateSelect.value === state ? '' : state });
+      update();
+    });
   } catch (error) {
     console.error(error);
     $('summary').replaceChildren(el('div', { class: 'nothing' },
@@ -276,13 +272,13 @@ async function start() {
 
   $('list').addEventListener('click', (event) => {
     const box = event.target.closest('.row');
-    if (!box || String(getSelection())) return;
+    if (!box || event.target.closest('.tick') || String(getSelection())) return;
     const { number: wanted } = box.querySelector('.pick').dataset;
     select(results.find((hit) => hit.company.number === wanted).company);
   });
   wide.addEventListener('change', () => update());
   input.addEventListener('input', () => update());
-  $('results').addEventListener('change', () => update());
+  for (const control of [stateSelect, statusGroup, sortSelect]) control.addEventListener('change', () => update());
   form.addEventListener('submit', (event) => { event.preventDefault(); input.blur(); });
   $('clear').addEventListener('click', () => { go({ query: '' }); input.focus(); });
   $('examples').addEventListener('click', (event) => {
@@ -291,6 +287,20 @@ async function start() {
     event.preventDefault();
     go({ query: link.dataset.query });
   });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && input.value) go({ query: '' });
+    if (!wide.matches || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    step(event.key === 'ArrowDown' ? 1 : -1);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== '/' || event.ctrlKey || event.metaKey || $('compare').open || event.target.matches('input:not([type=radio], [type=checkbox]), select')) return;
+    event.preventDefault();
+    input.focus();
+    input.select();
+  });
+  $('compare').addEventListener('click', (event) => { if (event.target === $('compare')) $('compare').close(); });
+  $('download').addEventListener('click', download);
   $('more').addEventListener('click', () => {
     const firstNew = shown;
     shown += PAGE;

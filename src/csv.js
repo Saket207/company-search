@@ -35,3 +35,10 @@ export function toCompanies(csvText) {
     capital: Number(row.paid_up_capital_inr),
   }));
 }
+
+// Writes companies back out in the same columns as the original list.
+export function toCsv(companies) {
+  const safe = (value) => (/[",\n]/.test(value) ? `"${String(value).replaceAll('"', '""')}"` : String(value));
+  const lines = companies.map((c) => [c.number, c.name, c.oldName, c.state, c.incorporated, c.status, c.capital].map(safe).join(','));
+  return ['company_number,name,old_name,state,incorporated,status,paid_up_capital_inr', ...lines].join('\n') + '\n';
+}
