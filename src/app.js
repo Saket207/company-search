@@ -68,7 +68,9 @@ function update({ keepPage = false } = {}) {
   if (asked.query.trim()) params.set('q', asked.query.trim().slice(0, 200));
   if (asked.state) params.set('state', asked.state);
   if (asked.status) params.set('status', asked.status);
-  history.replaceState(null, '', params.size ? `?${params}` : location.pathname);
+  try {
+    history.replaceState(null, '', params.size ? `?${params}` : location.pathname);
+  } catch { /* Safari refuses very frequent updates. The search itself still works. */ }
 
   $('clear').hidden = !asked.query;
   $('examples').hidden = Boolean(asked.query.trim());
