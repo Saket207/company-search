@@ -23,7 +23,7 @@ npm start      # serves the page
 npm test       # checks the search against the real list
 ```
 
-To put it online, host the folder as it is on GitHub Pages, Vercel or Netlify.
+To put it online, host the folder as it is on GitHub Pages, Vercel or Netlify. After changing a file, raise the `v=` numbers in `index.html` so returning visitors get the new version.
 
 ## How a search travels through the code
 
